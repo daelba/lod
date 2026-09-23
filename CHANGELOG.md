@@ -39,6 +39,12 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - **`ClaimBuilder` reference support** — `build_claim` builds Wikibase reference blocks from simple reference definitions, supporting item, string, URL, and other datatypes used in references.
 - **Unit tests** (`tests/test_claim_builder.py`, `tests/test_wikibase.py`) — cover reference construction with tuples and dicts, combinations with qualifiers, and end-to-end `add_claim` integration.
 
+### Fixed
+
+- **SPARQL queries on QLever backends** — generated prefix blocks now declare the standard prefixes `wikibase:`, `rdfs:`, `schema:`, and `skos:` (QLever rejects queries with undeclared prefixes, unlike Blazegraph which pre-registers them), and `list_properties()` now includes the prefix block in its query.
+- **Configurable entity namespace** — new `WIKIBASE_ENTITY_NAMESPACE` config option / `LOD_WIKIBASE_ENTITY_NAMESPACE`-style env overrides; entity IRIs in prefix blocks (`{project}_wd:` etc.) now follow the scheme set by the instance (self-hosted Wikibase commonly serves `https://` IRIs). Defaults to `http://{host}/entity/` for backward compatibility.
+- **`load_config()` robustness** — a spec-less `lod_config` placeholder left in `sys.modules` (e.g. by tests or embedders) no longer crashes `find_spec` with `ValueError`; it is treated as "no config available".
+
 ---
 
 ## [0.4.2] — 2026-06-26

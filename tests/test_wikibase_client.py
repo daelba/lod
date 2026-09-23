@@ -128,6 +128,51 @@ class WikibaseClientTests(unittest.TestCase):
             self.assertIs(second, first)
             self.assertIn("PREFIX fg_wd:", first)
 
+    def test_prefix_block_declares_standard_prefixes(self):
+        _install_fake_pywikibot()
+        with patch.dict(os.environ, self._client_env(), clear=True):
+            from lod.wikibase_client import WikibaseClient
+
+            client = WikibaseClient()
+            block = client.prefix_block()
+            self.assertIn("PREFIX wikibase: <http://wikiba.se/ontology#>", block)
+            self.assertIn("PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>", block)
+            self.assertIn("PREFIX schema: <http://schema.org/>", block)
+            self.assertIn("PREFIX skos: <http://www.w3.org/2004/02/skos/core#>", block)
+
+    def test_prefix_block_uses_entity_namespace_override(self):
+        _install_fake_pywikibot()
+        env = self._client_env()
+        env["WIKIBASE_HOST"] = "wb.example.org"
+        env["WIKIBASE_ENTITY_NAMESPACE"] = "https://wb.example.org/entity/"
+        with patch.dict(os.environ, env, clear=True):
+            from lod.wikibase_client import WikibaseClient
+
+            client = WikibaseClient()
+            block = client.prefix_block()
+            self.assertIn("PREFIX fg_wd: <https://wb.example.org/entity/>", block)
+            self.assertIn("PREFIX fg_wdt: <https://wb.example.org/prop/direct/>", block)
+            self.assertNotIn("http://wb.example.org/entity/", block)
+
+    def test_list_properties_builds_query_with_prefixes(self):
+        _install_fake_pywikibot()
+        with patch.dict(os.environ, self._client_env(), clear=True):
+            from lod.wikibase_client import WikibaseClient
+
+            client = WikibaseClient()
+            captured = {}
+
+            def fake_sparql(endpoint, query):
+                captured["query"] = query
+                return {"results": {"bindings": []}}
+
+            with patch.object(client, "sparql_endpoint", return_value="fake-endpoint"), \
+                 patch("lod.wikibase_client.sparql", side_effect=fake_sparql):
+                client.list_properties()
+
+            self.assertIn("PREFIX wikibase: <http://wikiba.se/ontology#>", captured["query"])
+            self.assertIn("wikibase:propertyType", captured["query"])
+
     def test_label2entity_builds_query_with_prefixes(self):
         _install_fake_pywikibot()
         with patch.dict(os.environ, self._client_env(), clear=True):

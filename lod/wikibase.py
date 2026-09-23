@@ -154,28 +154,57 @@ def _prefix_ps():
     return _prefix("ps")
 
 
+# Standard prefixes declared explicitly in every generated query.
+# Wikibase Cloud (Blazegraph) pre-registers them, but other backends
+# (e.g. QLever) reject queries using undeclared prefixes with HTTP 400.
+# The IRIs match the Wikibase defaults, so explicit declarations are
+# harmless on Blazegraph-style backends.
+_STANDARD_PREFIX_BLOCK = (
+    "PREFIX wikibase: <http://wikiba.se/ontology#>\n"
+    "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\n"
+    "PREFIX schema: <http://schema.org/>\n"
+    "PREFIX skos: <http://www.w3.org/2004/02/skos/core#>\n"
+)
+
+
+def _wikibase_entity_namespace():
+    """Entity namespace IRI base used for generated SPARQL prefixes.
+
+    Defaults to ``http://{host}/entity/`` for backward compatibility.
+    Set ``WIKIBASE_ENTITY_NAMESPACE`` (e.g. ``https://example.org/entity/``)
+    when the target store serves entity IRIs with a different scheme or path
+    (e.g. self-hosted Wikibase with QLever where IRIs use ``https``).
+    """
+    namespace = _cfg_value("WIKIBASE_ENTITY_NAMESPACE")
+    if namespace:
+        return namespace.strip().rstrip("/") + "/"
+    return f"http://{_wikibase_host()}/entity/"
+
+
 def _wikibase_prefix_block():
     """
     Build PREFIX declarations for generated {PROJECT_CODE}_* aliases.
 
-    Prefix declarations are required and derived from project code and host.
-    The result is cached per (project_code, host) so repeated calls do not
-    rebuild the string.
+    Prefix declarations are required and derived from project code and the
+    entity namespace. The result is cached per (project_code, entity
+    namespace) so repeated calls do not rebuild the string.
     """
     global _prefix_block_cache
     project_code = _wikibase_project_code()
-    host = _wikibase_host()
-    cache_key = (project_code, host)
+    entity_ns = _wikibase_entity_namespace()
+    cache_key = (project_code, entity_ns)
 
     prefix_block = _prefix_block_cache.get(cache_key)
     if prefix_block is not None:
         return prefix_block
 
+    base = entity_ns[: -len("entity/")] if entity_ns.endswith("entity/") else entity_ns
     prefix_block = (
-        f"PREFIX {_prefix_wd()}: <http://{host}/entity/>\n"
-        f"PREFIX {_prefix_wdt()}: <http://{host}/prop/direct/>\n"
-        f"PREFIX {_prefix_pq()}: <http://{host}/prop/qualifier/>\n"
-        f"PREFIX {_prefix_ps()}: <http://{host}/prop/statement/>\n"
+        _STANDARD_PREFIX_BLOCK
+        + f"PREFIX {_prefix_wd()}: <{entity_ns}>\n"
+        f"PREFIX {_prefix_wdt()}: <{base}prop/direct/>\n"
+        f"PREFIX {_prefix_pq()}: <{base}prop/qualifier/>\n"
+        f"PREFIX {_prefix_ps()}: <{base}prop/statement/>\n"
     )
     _prefix_block_cache[cache_key] = prefix_block
     return prefix_block
@@ -299,7 +328,9 @@ def normal_dat(datum: str) -> str:
 
 
 def list_properties(db=None):
-    query = "SELECT * WHERE { ?property a wikibase:Property; wikibase:propertyType ?datatype. }"
+    query = _with_wikibase_prefixes(
+        "SELECT * WHERE { ?property a wikibase:Property; wikibase:propertyType ?datatype. }"
+    )
     result = sparql(get_endpoint(_wikibase_endpoint_key()), query)
     props = {}
     for p in result["results"]["bindings"]:

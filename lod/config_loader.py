@@ -54,7 +54,9 @@ def load_config() -> Any:
                 config = importlib.reload(config)
             _logger.info("Configuration loaded from standard 'lod_config' module")
             return config
-    except ImportError:
+    except (ImportError, ValueError):
+        # ValueError: sys.modules holds a placeholder without __spec__ metadata
+        # (e.g. test fakes or embedders); treat as "no config available".
         pass
 
     # No configuration available

@@ -25,6 +25,18 @@ from .errors import ConfigurationError
 
 _logger = logging.getLogger(__name__)
 
+# Standard prefixes declared explicitly in every generated query.
+# Wikibase Cloud (Blazegraph) pre-registers them, but other backends
+# (e.g. QLever) reject queries using undeclared prefixes with HTTP 400.
+# The IRIs match the Wikibase defaults, so explicit declarations are
+# harmless on Blazegraph-style backends.
+STANDARD_PREFIX_BLOCK = (
+    "PREFIX wikibase: <http://wikiba.se/ontology#>\n"
+    "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\n"
+    "PREFIX schema: <http://schema.org/>\n"
+    "PREFIX skos: <http://www.w3.org/2004/02/skos/core#>\n"
+)
+
 
 class WikibaseClient:
     """Client for a single Wikibase instance.
@@ -108,7 +120,7 @@ class WikibaseClient:
     # --------------------------------------------------------------------- #
     def list_properties(self) -> dict[str, str]:
         """Fetch the map of property IDs to their Wikibase datatypes."""
-        query = (
+        query = self.with_prefixes(
             "SELECT * WHERE { ?property a wikibase:Property; "
             "wikibase:propertyType ?datatype. }"
         )
@@ -153,14 +165,37 @@ class WikibaseClient:
     def prefix_ps(self) -> str:
         return self.prefix("ps")
 
+    @functools.cached_property
+    def entity_namespace(self) -> str:
+        """Entity namespace IRI base used for generated SPARQL prefixes.
+
+        Defaults to ``http://{host}/entity/`` for backward compatibility.
+        Set ``WIKIBASE_ENTITY_NAMESPACE`` (e.g. ``https://example.org/entity/``)
+        when the target store serves entity IRIs with a different scheme or
+        path (e.g. self-hosted Wikibase with QLever where IRIs use ``https``).
+        """
+        namespace = self._cfg_value("WIKIBASE_ENTITY_NAMESPACE")
+        if namespace:
+            return namespace.strip().rstrip("/") + "/"
+        return f"http://{self.host}/entity/"
+
     def prefix_block(self) -> str:
-        """Build and cache the SPARQL PREFIX declarations."""
+        """Build and cache the SPARQL PREFIX declarations.
+
+        Standard prefixes (wikibase:, rdfs:, schema:, skos:) are declared
+        explicitly because non-Blazegraph backends (e.g. QLever) reject
+        queries using undeclared prefixes with HTTP 400. The IRIs match the
+        Wikibase defaults, so the declarations are harmless on Blazegraph.
+        """
         if self._prefix_block is None:
+            entity_ns = self.entity_namespace
+            base = entity_ns[: -len("entity/")] if entity_ns.endswith("entity/") else entity_ns
             self._prefix_block = (
-                f"PREFIX {self.prefix_wd()}: <http://{self.host}/entity/>\n"
-                f"PREFIX {self.prefix_wdt()}: <http://{self.host}/prop/direct/>\n"
-                f"PREFIX {self.prefix_pq()}: <http://{self.host}/prop/qualifier/>\n"
-                f"PREFIX {self.prefix_ps()}: <http://{self.host}/prop/statement/>\n"
+                STANDARD_PREFIX_BLOCK
+                + f"PREFIX {self.prefix_wd()}: <{entity_ns}>\n"
+                f"PREFIX {self.prefix_wdt()}: <{base}prop/direct/>\n"
+                f"PREFIX {self.prefix_pq()}: <{base}prop/qualifier/>\n"
+                f"PREFIX {self.prefix_ps()}: <{base}prop/statement/>\n"
             )
         return self._prefix_block
 

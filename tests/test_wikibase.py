@@ -523,6 +523,89 @@ class WikibaseTests(unittest.TestCase):
             self.assertIn("fg_wd:", first)
             self.assertEqual(len(wikibase._prefix_block_cache), 1)
 
+    def test_prefix_block_declares_standard_prefixes(self):
+        _install_fake_pywikibot()
+        with patch.dict(
+            os.environ,
+            {
+                "WIKIBASE_ENDPOINT_KEY": "wikibase",
+                "WIKIBASE_SITE_CODE": "code",
+                "WIKIBASE_SITE_FAMILY": "family",
+                "WIKIBASE_PROJECT_CODE": "fg",
+                "WIKIBASE_HOST": "database.factgrid.de",
+            },
+            clear=True,
+        ):
+            import lod.wikibase as wikibase
+
+            wikibase = importlib.reload(wikibase)
+            wikibase._prefix_block_cache = {}
+
+            block = wikibase._wikibase_prefix_block()
+
+            self.assertIn("PREFIX wikibase: <http://wikiba.se/ontology#>", block)
+            self.assertIn("PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>", block)
+            self.assertIn("PREFIX schema: <http://schema.org/>", block)
+            self.assertIn("PREFIX skos: <http://www.w3.org/2004/02/skos/core#>", block)
+
+    def test_prefix_block_uses_entity_namespace_override(self):
+        _install_fake_pywikibot()
+        with patch.dict(
+            os.environ,
+            {
+                "WIKIBASE_ENDPOINT_KEY": "wikibase",
+                "WIKIBASE_SITE_CODE": "code",
+                "WIKIBASE_SITE_FAMILY": "family",
+                "WIKIBASE_PROJECT_CODE": "fg",
+                "WIKIBASE_HOST": "wb.example.org",
+                "WIKIBASE_ENTITY_NAMESPACE": "https://wb.example.org/entity/",
+            },
+            clear=True,
+        ):
+            import lod.wikibase as wikibase
+
+            wikibase = importlib.reload(wikibase)
+            wikibase._prefix_block_cache = {}
+
+            block = wikibase._wikibase_prefix_block()
+
+            self.assertIn("PREFIX fg_wd: <https://wb.example.org/entity/>", block)
+            self.assertIn("PREFIX fg_wdt: <https://wb.example.org/prop/direct/>", block)
+            self.assertNotIn("http://wb.example.org/entity/", block)
+
+    def test_list_properties_declares_wikibase_prefix(self):
+        _install_fake_pywikibot()
+        with patch.dict(
+            os.environ,
+            {
+                "WIKIBASE_ENDPOINT_KEY": "wikibase",
+                "WIKIBASE_SITE_CODE": "code",
+                "WIKIBASE_SITE_FAMILY": "family",
+                "WIKIBASE_PROJECT_CODE": "fg",
+                "WIKIBASE_HOST": "database.factgrid.de",
+            },
+            clear=True,
+        ):
+            import lod.wikibase as wikibase
+
+            wikibase = importlib.reload(wikibase)
+            captured = {}
+
+            def _fake_get_endpoint(name):
+                return "https://example.test/sparql"
+
+            def _fake_sparql(endpoint, query):
+                captured["query"] = query
+                return {"results": {"bindings": []}}
+
+            with patch.object(wikibase, "get_endpoint", _fake_get_endpoint), patch.object(
+                wikibase, "sparql", _fake_sparql
+            ):
+                wikibase.list_properties()
+
+            self.assertIn("PREFIX wikibase: <http://wikiba.se/ontology#>", captured["query"])
+            self.assertIn("wikibase:propertyType", captured["query"])
+
 
 class AddClaimReferenceTests(unittest.TestCase):
     _ENV = {
