@@ -178,6 +178,26 @@ claim = builder.build_claim(
 
 Supported data types: `WikibaseItem`, `String`, `ExternalId`, `Url`, `Monolingualtext`, `Time`, `Quantity`.
 
+For an existing statement, use `update_statement_data()` to stage qualifier and reference changes without immediate API edits. It accepts a statement object or its stable ID and coalesces repeated changes into one payload row:
+
+```python
+from lod.wikibase import add_claim, update_statement_data
+
+item.get()  # load existing statements first
+statement = item.claims["P32"][0]
+data = {"claims": []}
+update_statement_data(
+    item, data, statement,
+    quals=[("P25", "1793-10-15")],
+    references=[("P45", "Q2182")],
+)
+update_statement_data(item, data, statement.snak, quals=[("P47", "Q2877")])
+add_claim(item, data, "P3", "Q711", references=[("P45", "Q2182")])
+item.editEntity(data, summary="one batch edit")
+```
+
+Qualifiers are replaced per property; other qualifiers, references, rank, mainsnak and statement ID are preserved. Existing reference snaks are deduplicated. The caller remains responsible for loading current entity data and calling `editEntity` once.
+
 ### Date Normalization
 
 Use `DateNormalizer` for safer date parsing. Roman-numeral conversion is opt-in:

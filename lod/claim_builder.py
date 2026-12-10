@@ -70,7 +70,7 @@ class ClaimBuilder:
             "type": "statement",
             "rank": rank,
         }
-        refs = self._build_references(references)
+        refs = self.build_references(references)
         if refs:
             claim["references"] = refs
         return claim
@@ -228,7 +228,7 @@ class ClaimBuilder:
             "type": "quantity",
         }
 
-    def _build_references(
+    def build_references(
         self,
         references: Optional[Any],
     ) -> Optional[list]:

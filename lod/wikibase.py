@@ -1,6 +1,7 @@
 #import sys
 import copy
 import importlib
+import json
 import logging
 import os
 import re
@@ -541,6 +542,134 @@ def add_claim(item, data, property, value, quals=None, restrictive=True, rank="n
                     if qual_data is not None:
                         claim_data["qualifiers"].append(qual_data)
             data["claims"].append(claim_data)
+    return data
+
+
+def _serialized_statement(statement):
+    """Return ``(statement_id, JSON)`` or reject an unstable statement."""
+    payload = statement.toJSON()
+    statement_id = payload.get("id") or getattr(statement, "snak", None) or getattr(statement, "id", None)
+    if not statement_id:
+        raise ValueError("The statement must have a stable statement ID.")
+    return str(statement_id), payload
+
+
+def _snak_comparison_key(snak):
+    """Compare snaks semantically despite Wikibase's extra entity ``id``."""
+    datavalue = snak.get("datavalue") or {}
+    value = copy.deepcopy(datavalue.get("value"))
+    if isinstance(value, dict):
+        value.pop("id", None)
+        if "numeric-id" in value:
+            value["numeric-id"] = str(value["numeric-id"])
+    normalized = {
+        "snaktype": snak.get("snaktype", "value"),
+        "property": snak.get("property"),
+        "datavalue": {"type": datavalue.get("type"), "value": value},
+    }
+    return json.dumps(normalized, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def _existing_reference_snaks(references):
+    return {
+        _snak_comparison_key(snak)
+        for reference in references
+        for snaks in (reference.get("snaks") or {}).values()
+        for snak in snaks
+    }
+
+
+def update_statement_data(item, data, statement, quals=None, references=None):
+    """Stage changes to an existing statement without calling the Wikibase API.
+
+    ``statement`` may be a pywikibot Claim or a stable statement ID found on
+    ``item``. Qualifiers are replaced per property. Missing reference snaks are
+    appended in a new reference block; all existing statement data is retained.
+    Repeated calls for one statement update the same entry in ``data['claims']``.
+    """
+    if isinstance(statement, str):
+        resolved = None
+        serialized = None
+        for claims in (getattr(item, "claims", None) or {}).values():
+            for candidate in claims:
+                candidate_id, candidate_json = _serialized_statement(candidate)
+                if candidate_id == statement:
+                    resolved = candidate
+                    serialized = candidate_json
+                    statement_id = candidate_id
+                    break
+            if resolved is not None:
+                break
+        if resolved is None:
+            raise ValueError(f"Statement {statement!r} not found on item.")
+    else:
+        statement_id, serialized = _serialized_statement(statement)
+
+    claims = data.setdefault("claims", [])
+    staged_index = None
+    for index, candidate in enumerate(claims):
+        if candidate.get("id") == statement_id:
+            if "remove" in candidate:
+                raise ValueError(f"Statement {statement_id!r} is already staged for removal.")
+            staged_index = index
+            break
+
+    base = copy.deepcopy(claims[staged_index]) if staged_index is not None else serialized
+    updated = copy.deepcopy(base)
+    updated["id"] = statement_id
+    builder = ClaimBuilder(_ensure_properties(), _wikibase_host())
+
+    qualifiers = updated.get("qualifiers") or {}
+    if isinstance(qualifiers, list):
+        grouped = {}
+        for snak in qualifiers:
+            grouped.setdefault(snak.get("property"), []).append(snak)
+        qualifiers = grouped
+    else:
+        qualifiers = copy.deepcopy(qualifiers)
+    order = list(updated.get("qualifiers-order") or qualifiers.keys())
+    for qualifier_property, qualifier_value in quals or []:
+        _validate_pid(qualifier_property, field="qualifier_property")
+        new_snak = builder.build_qualifier(qualifier_property, qualifier_value)
+        if new_snak is None:
+            raise ValueError(f"Cannot build qualifier {qualifier_property}={qualifier_value!r}.")
+        current_snaks = qualifiers.get(qualifier_property) or []
+        if len(current_snaks) == 1 and _snak_comparison_key(current_snaks[0]) == _snak_comparison_key(new_snak):
+            continue
+        qualifiers[qualifier_property] = [new_snak]
+        if qualifier_property not in order:
+            order.append(qualifier_property)
+    if qualifiers or order:
+        updated["qualifiers"] = qualifiers
+        updated["qualifiers-order"] = order
+
+    existing_snaks = _existing_reference_snaks(updated.get("references") or [])
+    new_references = builder.build_references(references) or []
+    for reference in new_references:
+        missing_by_property = {}
+        for reference_property, snaks in (reference.get("snaks") or {}).items():
+            missing = []
+            for snak in snaks:
+                key = _snak_comparison_key(snak)
+                if key not in existing_snaks:
+                    missing.append(copy.deepcopy(snak))
+                    existing_snaks.add(key)
+            if missing:
+                missing_by_property[reference_property] = missing
+        if missing_by_property:
+            new_reference = {"snaks": missing_by_property}
+            reference_order = [
+                prop for prop in reference.get("snaks-order", missing_by_property)
+                if prop in missing_by_property
+            ]
+            if reference_order:
+                new_reference["snaks-order"] = reference_order
+            updated.setdefault("references", []).append(new_reference)
+
+    if staged_index is not None:
+        claims[staged_index] = updated
+    elif updated != base:
+        claims.append(updated)
     return data
 
 

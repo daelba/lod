@@ -11,6 +11,8 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- **Batch updates of existing statements** (`update_statement_data`) — stages qualifier replacement and deduplicated reference additions by statement object or stable ID, coalescing repeated changes into one `editEntity` payload without immediate Wikibase edits.
+- **`ClaimBuilder.build_references`** — exposes reference-block construction for batch statement updates.
 - **`ClaimBuilder` module** (`lod/claim_builder.py`) — centralizes construction of Wikibase claim and qualifier data dicts for the batch `editEntity` API. Supports `WikibaseItem`, `String`, `ExternalId`, `Url`, `Monolingualtext`, `Time`, and `Quantity` data types.
 - **`build_claim_key` helper** (`lod/claim_builder.py`) — generates comparison keys for duplicate detection, including unit only for `Quantity` properties.
 - **Unit tests** (`tests/test_claim_builder.py`) — cover all supported property types, qualifier building, and claim-key generation.
